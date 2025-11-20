@@ -1,0 +1,641 @@
+
+-- Required extensions
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Functions
+CREATE OR REPLACE FUNCTION fn_calculate_order_discount(
+    p_subtotal numeric(18,2),
+    p_user_role text
+) RETURNS numeric(18,2) AS $$
+BEGIN
+    DECLARE
+        discount numeric(18,2) := 0;
+    BEGIN
+        -- Apply role-based discounts
+        IF p_user_role = 'SuperAdmin' THEN
+            discount := p_subtotal * 0.20; -- 20% discount
+        ELSIF p_user_role = 'Admin' THEN
+            discount := p_subtotal * 0.15; -- 15% discount
+        ELSIF p_user_role = 'Moderator' THEN
+            discount := p_subtotal * 0.10; -- 10% discount
+        ELSIF p_subtotal > 1000 THEN
+            discount := p_subtotal * 0.05; -- 5% for orders over $1000
+        END IF;
+        
+        RETURN discount;
+    END;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION fn_calculate_user_lifetime_value(
+    p_user_id uuid
+) RETURNS numeric(18,2) AS $$
+DECLARE
+    lifetime_value numeric(18,2);
+BEGIN
+    SELECT COALESCE(SUM(total), 0) INTO lifetime_value
+    FROM orders
+    WHERE user_id = p_user_id AND status IN ('Delivered', 'Processing', 'Shipped');
+    
+    RETURN lifetime_value;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+CREATE OR REPLACE FUNCTION fn_get_product_average_rating(
+    p_product_id uuid
+) RETURNS numeric(3,2) AS $$
+DECLARE
+    average_rating numeric(3,2);
+BEGIN
+    SELECT COALESCE(AVG(rating::numeric(3,2)), 0) INTO average_rating
+    FROM product_reviews
+    WHERE product_id = p_product_id AND status = 'Approved';
+    
+    RETURN average_rating;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- Tables
+CREATE TABLE users (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    username varchar(100) NOT NULL,
+    email varchar(255) NOT NULL,
+    bio varchar(500),
+    last_login_at timestamp without time zone,
+    birth_date date NOT NULL,
+    preferred_login_time time without time zone NOT NULL,
+    metadata text,
+    tags text,
+    favorite_numbers text,
+    credit_score numeric(18,6) NOT NULL,
+    balance numeric(19,4) NOT NULL,
+    profile_picture bytea,
+    status text NOT NULL,
+    role text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_users PRIMARY KEY (id)
+);
+
+CREATE TABLE user_profiles (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL,
+    first_name varchar(100),
+    last_name varchar(100),
+    phone_number varchar(20),
+    home_address_street varchar(200),
+    home_address_city varchar(100),
+    home_address_state varchar(100),
+    home_address_postal_code varchar(20),
+    home_address_country varchar(100),
+    home_address_latitude double precision,
+    home_address_longitude double precision,
+    work_address_street varchar(200),
+    work_address_city varchar(100),
+    work_address_state varchar(100),
+    work_address_postal_code varchar(20),
+    work_address_country varchar(100),
+    work_address_latitude double precision,
+    work_address_longitude double precision,
+    preferences text,
+    skills text,
+    languages text,
+    anniversary date,
+    avatar bytea,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_user_profiles PRIMARY KEY (id)
+);
+
+CREATE TABLE products (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    name varchar(200) NOT NULL,
+    description varchar(1000),
+    sku varchar(100),
+    barcode varchar(50),
+    price numeric(18,4) NOT NULL,
+    sale_price numeric(18,4),
+    cost numeric(18,4),
+    specifications text,
+    tags text,
+    categories text,
+    images text,
+    dimensions_length numeric(18,4),
+    dimensions_width numeric(18,4),
+    dimensions_height numeric(18,4),
+    dimensions_unit varchar(10),
+    weight_value numeric(18,4),
+    weight_unit varchar(10),
+    thumbnail bytea,
+    manual_pdf bytea,
+    discontinued_at timestamp without time zone,
+    status text NOT NULL,
+    type text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_products PRIMARY KEY (id)
+);
+
+CREATE TABLE orders (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL,
+    order_number varchar(50),
+    shipped_at timestamp without time zone,
+    delivered_at timestamp without time zone,
+    subtotal numeric(18,2) NOT NULL,
+    tax_amount numeric(18,2) NOT NULL,
+    shipping_cost numeric(18,2) NOT NULL,
+    total numeric(18,2) NOT NULL,
+    order_data text,
+    tags text,
+    status text NOT NULL,
+    payment_method text NOT NULL,
+    shipping_address_street varchar(200),
+    shipping_address_city varchar(100),
+    shipping_address_state varchar(100),
+    shipping_address_postal_code varchar(20),
+    shipping_address_country varchar(100),
+    shipping_address_latitude double precision,
+    shipping_address_longitude double precision,
+    billing_address_street varchar(200),
+    billing_address_city varchar(100),
+    billing_address_state varchar(100),
+    billing_address_postal_code varchar(20),
+    billing_address_country varchar(100),
+    billing_address_latitude double precision,
+    billing_address_longitude double precision,
+    receipt_pdf bytea,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_orders PRIMARY KEY (id)
+);
+
+CREATE TABLE order_items (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    order_id uuid NOT NULL,
+    product_id uuid NOT NULL,
+    product_name varchar(200),
+    description varchar(1000),
+    quantity integer NOT NULL,
+    unit_price numeric(18,4) NOT NULL,
+    total_price numeric(18,4) NOT NULL,
+    product_data text,
+    attributes text,
+    categories text,
+    product_image bytea,
+    added_at timestamp without time zone NOT NULL,
+    modified_at timestamp without time zone,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_order_items PRIMARY KEY (id)
+);
+
+CREATE TABLE product_inventories (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    product_id uuid NOT NULL,
+    warehouse_code varchar(100),
+    location varchar(200),
+    quantity integer NOT NULL,
+    reserved_quantity integer,
+    available_quantity integer,
+    unit_cost numeric(18,4),
+    unit_price numeric(18,4),
+    last_updated timestamp without time zone NOT NULL,
+    last_restocked timestamp without time zone,
+    expiry_date timestamp without time zone,
+    inventory_data text,
+    batch_numbers text,
+    serial_numbers text,
+    barcode_image bytea,
+    status text NOT NULL,
+    type text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_product_inventories PRIMARY KEY (id)
+);
+
+CREATE TABLE product_reviews (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    product_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    title varchar(200),
+    comment varchar(2000),
+    rating integer NOT NULL,
+    review_data text,
+    tags text,
+    review_image bytea,
+    status text NOT NULL,
+    type text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_product_reviews PRIMARY KEY (id)
+);
+
+CREATE TABLE user_sessions (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL,
+    session_token varchar(500),
+    ip_address varchar(45),
+    user_agent varchar(500),
+    expires_at timestamp without time zone,
+    last_activity_at timestamp without time zone,
+    session_data text,
+    permissions text,
+    encryption_key bytea,
+    status text NOT NULL,
+    type text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_user_sessions PRIMARY KEY (id)
+);
+
+CREATE TABLE order_status_histories (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    order_id uuid NOT NULL,
+    changed_by varchar(100),
+    old_status text NOT NULL,
+    new_status text NOT NULL,
+    changed_at timestamp without time zone NOT NULL,
+    reason varchar(500),
+    notes varchar(1000),
+    change_data text,
+    tags text,
+    document bytea,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone,
+    CONSTRAINT pk_order_status_histories PRIMARY KEY (id)
+);
+
+CREATE TABLE sales_report_dto (
+    order_date timestamp without time zone NOT NULL,
+    total_orders integer NOT NULL,
+    unique_customers integer NOT NULL,
+    total_revenue numeric(18,2) NOT NULL,
+    average_order_value numeric(18,2) NOT NULL,
+    total_tax numeric(18,2) NOT NULL,
+    total_shipping numeric(18,2) NOT NULL,
+    total_items_sold integer NOT NULL
+);
+
+-- Views
+CREATE VIEW vw_user_profile_summary AS
+SELECT 
+    u.id AS user_id,
+    u.username,
+    u.email,
+    u.status,
+    u.role,
+    u.balance,
+    u.credit_score,
+    u.created_at,
+    u.last_login_at,
+    up.first_name,
+    up.last_name,
+    up.phone_number,
+    up.home_address_city AS city,
+    up.home_address_state AS state,
+    up.home_address_country AS country,
+    (SELECT COUNT(*) FROM orders WHERE user_id = u.id) AS total_orders,
+    (SELECT SUM(total) FROM orders WHERE user_id = u.id) AS total_spent
+FROM users u
+LEFT JOIN user_profiles up ON u.id = up.user_id;
+
+CREATE VIEW vw_product_inventory_status AS
+SELECT 
+    p.id AS product_id,
+    p.name AS product_name,
+    p.sku,
+    p.price,
+    p.sale_price,
+    p.status AS product_status,
+    p.type AS product_type,
+    pi.warehouse_code,
+    pi.quantity,
+    pi.available_quantity,
+    pi.reserved_quantity,
+    pi.status AS inventory_status,
+    pi.last_updated,
+    CASE 
+        WHEN pi.available_quantity > 100 THEN 'High Stock'
+        WHEN pi.available_quantity BETWEEN 20 AND 100 THEN 'Medium Stock'
+        WHEN pi.available_quantity BETWEEN 1 AND 19 THEN 'Low Stock'
+        ELSE 'Out of Stock'
+    END AS stock_level
+FROM products p
+LEFT JOIN product_inventories pi ON p.id = pi.product_id;
+
+CREATE VIEW vw_order_details_summary AS
+SELECT 
+    o.id AS order_id,
+    o.order_number,
+    o.user_id,
+    u.username,
+    u.email,
+    o.created_at AS order_date,
+    o.status AS order_status,
+    o.payment_method,
+    o.subtotal,
+    o.tax_amount,
+    o.shipping_cost,
+    o.total,
+    o.shipping_address_city AS ship_to_city,
+    o.shipping_address_state AS ship_to_state,
+    o.shipping_address_country AS ship_to_country,
+    (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS total_items,
+    (SELECT SUM(quantity) FROM order_items WHERE order_id = o.id) AS total_quantity
+FROM orders o
+INNER JOIN users u ON o.user_id = u.id;
+
+CREATE VIEW vw_product_reviews_summary AS
+SELECT 
+    p.id AS product_id,
+    p.name AS product_name,
+    p.sku,
+    COUNT(pr.id) AS total_reviews,
+    AVG(pr.rating::float) AS average_rating,
+    SUM(CASE WHEN pr.rating = 5 THEN 1 ELSE 0 END) AS five_star_count,
+    SUM(CASE WHEN pr.rating = 4 THEN 1 ELSE 0 END) AS four_star_count,
+    SUM(CASE WHEN pr.rating = 3 THEN 1 ELSE 0 END) AS three_star_count,
+    SUM(CASE WHEN pr.rating = 2 THEN 1 ELSE 0 END) AS two_star_count,
+    SUM(CASE WHEN pr.rating = 1 THEN 1 ELSE 0 END) AS one_star_count
+FROM products p
+LEFT JOIN product_reviews pr ON p.id = pr.product_id
+GROUP BY p.id, p.name, p.sku;
+
+CREATE VIEW vw_active_user_sessions AS
+SELECT 
+    us.id AS session_id,
+    us.user_id,
+    u.username,
+    u.email,
+    us.session_token,
+    us.ip_address,
+    us.type AS session_type,
+    us.status AS session_status,
+    us.created_at,
+    us.last_activity_at,
+    us.expires_at,
+    EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - us.last_activity_at))/60 AS minutes_since_last_activity
+FROM user_sessions us
+INNER JOIN users u ON us.user_id = u.id
+WHERE us.status = 'Active' AND us.expires_at > CURRENT_TIMESTAMP;
+
+-- Table-valued functions
+CREATE OR REPLACE FUNCTION fn_get_user_order_history(
+    p_user_id uuid,
+    p_from_date timestamp DEFAULT NULL,
+    p_to_date timestamp DEFAULT NULL
+) RETURNS TABLE (
+    id uuid,
+    order_number varchar(50),
+    created_at timestamp without time zone,
+    status text,
+    payment_method text,
+    total numeric(18,2),
+    item_count bigint,
+    total_quantity bigint
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        o.id,
+        o.order_number,
+        o.created_at,
+        o.status,
+        o.payment_method,
+        o.total,
+        COUNT(oi.id) AS item_count,
+        SUM(oi.quantity) AS total_quantity
+    FROM orders o
+    LEFT JOIN order_items oi ON o.id = oi.order_id
+    WHERE o.user_id = p_user_id
+        AND (p_from_date IS NULL OR o.created_at >= p_from_date)
+        AND (p_to_date IS NULL OR o.created_at <= p_to_date)
+    GROUP BY o.id, o.order_number, o.created_at, o.status, o.payment_method, o.total;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+CREATE OR REPLACE FUNCTION fn_get_top_selling_products(
+    p_top_n integer DEFAULT 10,
+    p_from_date timestamp DEFAULT NULL,
+    p_to_date timestamp DEFAULT NULL
+) RETURNS TABLE (
+    product_id uuid,
+    product_name varchar(200),
+    sku varchar(100),
+    price numeric(18,4),
+    times_sold bigint,
+    total_quantity_sold bigint,
+    total_revenue numeric,
+    average_selling_price numeric
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        p.id AS product_id,
+        p.name AS product_name,
+        p.sku,
+        p.price,
+        COUNT(oi.id) AS times_sold,
+        SUM(oi.quantity) AS total_quantity_sold,
+        SUM(oi.total_price) AS total_revenue,
+        AVG(oi.unit_price) AS average_selling_price
+    FROM products p
+    INNER JOIN order_items oi ON p.id = oi.product_id
+    INNER JOIN orders o ON oi.order_id = o.id
+    WHERE (p_from_date IS NULL OR o.created_at >= p_from_date)
+        AND (p_to_date IS NULL OR o.created_at <= p_to_date)
+        AND o.status IN ('Processing', 'Shipped', 'Delivered')
+    GROUP BY p.id, p.name, p.sku, p.price
+    ORDER BY total_quantity_sold DESC
+    LIMIT p_top_n;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+CREATE OR REPLACE FUNCTION fn_get_products_low_on_stock(
+    p_threshold integer DEFAULT 20
+) RETURNS TABLE (
+    product_id uuid,
+    product_name varchar(200),
+    sku varchar(100),
+    product_status text,
+    warehouse_code varchar(100),
+    quantity integer,
+    available_quantity integer,
+    reserved_quantity integer,
+    last_restocked timestamp without time zone
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        p.id AS product_id,
+        p.name AS product_name,
+        p.sku,
+        p.status AS product_status,
+        pi.warehouse_code,
+        pi.quantity,
+        pi.available_quantity,
+        pi.reserved_quantity,
+        pi.last_restocked
+    FROM products p
+    INNER JOIN product_inventories pi ON p.id = pi.product_id
+    WHERE pi.available_quantity <= p_threshold
+        AND p.status = 'Active'
+        AND pi.status = 'InStock';
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+CREATE OR REPLACE FUNCTION fn_get_user_activity_summary(
+    p_user_id uuid
+) RETURNS TABLE (
+    user_id uuid,
+    total_orders bigint,
+    total_spent numeric,
+    total_reviews bigint,
+    active_sessions bigint,
+    last_activity timestamp without time zone,
+    average_rating double precision
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        p_user_id,
+        (SELECT COUNT(*) FROM orders WHERE user_id = p_user_id),
+        (SELECT SUM(total) FROM orders WHERE user_id = p_user_id AND status = 'Delivered'),
+        (SELECT COUNT(*) FROM product_reviews WHERE user_id = p_user_id),
+        (SELECT COUNT(*) FROM user_sessions WHERE user_id = p_user_id AND status = 'Active'),
+        (SELECT MAX(last_activity_at) FROM user_sessions WHERE user_id = p_user_id),
+        (SELECT AVG(rating::float) FROM product_reviews WHERE user_id = p_user_id);
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- Indexes
+CREATE INDEX ix_order_items_order_id ON order_items (order_id);
+CREATE INDEX ix_order_items_product_id ON order_items (product_id);
+CREATE INDEX ix_orders_user_id ON orders (user_id);
+CREATE INDEX ix_order_status_histories_order_id ON order_status_histories (order_id);
+CREATE INDEX ix_product_inventories_product_id ON product_inventories (product_id);
+CREATE INDEX ix_product_reviews_product_id ON product_reviews (product_id);
+CREATE INDEX ix_product_reviews_user_id ON product_reviews (user_id);
+CREATE UNIQUE INDEX ix_user_profiles_user_id ON user_profiles (user_id);
+CREATE INDEX ix_user_sessions_user_id ON user_sessions (user_id);
+
+-- Foreign Keys
+ALTER TABLE order_items 
+    ADD CONSTRAINT fk_order_items_orders_order_id 
+    FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE;
+
+ALTER TABLE order_items 
+    ADD CONSTRAINT fk_order_items_products_product_id 
+    FOREIGN KEY (product_id) REFERENCES products (id);
+
+ALTER TABLE orders 
+    ADD CONSTRAINT fk_orders_users_user_id 
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+
+ALTER TABLE order_status_histories 
+    ADD CONSTRAINT fk_order_status_histories_orders_order_id 
+    FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE;
+
+ALTER TABLE product_inventories 
+    ADD CONSTRAINT fk_product_inventories_products_product_id 
+    FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE;
+
+ALTER TABLE product_reviews 
+    ADD CONSTRAINT fk_product_reviews_products_product_id 
+    FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE;
+
+ALTER TABLE product_reviews 
+    ADD CONSTRAINT fk_product_reviews_users_user_id 
+    FOREIGN KEY (user_id) REFERENCES users (id);
+
+ALTER TABLE user_profiles 
+    ADD CONSTRAINT fk_user_profiles_users_user_id 
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+
+ALTER TABLE user_sessions 
+    ADD CONSTRAINT fk_user_sessions_users_user_id 
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+
+-- Stored Procedures converted to Functions
+CREATE OR REPLACE FUNCTION sp_create_order_with_items(
+    p_user_id uuid,
+    p_order_number varchar(50),
+    p_subtotal numeric(18,2),
+    p_tax_amount numeric(18,2),
+    p_shipping_cost numeric(18,2),
+    OUT p_order_id uuid,
+    OUT p_message text
+) RETURNS RECORD AS $$
+BEGIN
+    BEGIN
+        -- Create new order
+        p_order_id := gen_random_uuid();
+        
+        INSERT INTO orders (id, user_id, order_number, status, subtotal, tax_amount, shipping_cost, total, created_at)
+        VALUES (
+            p_order_id,
+            p_user_id,
+            p_order_number,
+            'Pending',
+            p_subtotal,
+            p_tax_amount,
+            p_shipping_cost,
+            p_subtotal + p_tax_amount + p_shipping_cost,
+            CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+        );
+        
+        p_message := 'Order created successfully';
+        
+    EXCEPTION
+        WHEN OTHERS THEN
+            RAISE EXCEPTION 'Error creating order: %', SQLERRM;
+    END;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION sp_get_sales_report(
+    p_from_date timestamp DEFAULT NULL,
+    p_to_date timestamp DEFAULT NULL,
+    p_status text DEFAULT NULL
+) RETURNS TABLE (
+    order_date date,
+    total_orders bigint,
+    total_revenue numeric,
+    average_order_value numeric,
+    total_shipping numeric,
+    total_tax numeric,
+    unique_customers bigint,
+    total_items_sold bigint
+) AS $$
+BEGIN
+    -- Set default date range if not provided
+    IF p_from_date IS NULL THEN
+        p_from_date := CURRENT_DATE - INTERVAL '30 days';
+    END IF;
+    IF p_to_date IS NULL THEN
+        p_to_date := CURRENT_DATE;
+    END IF;
+    
+    RETURN QUERY
+    SELECT 
+        o.created_at::date AS order_date,
+        COUNT(o.id) AS total_orders,
+        SUM(o.total) AS total_revenue,
+        AVG(o.total) AS average_order_value,
+        SUM(o.shipping_cost) AS total_shipping,
+        SUM(o.tax_amount) AS total_tax,
+        COUNT(DISTINCT o.user_id) AS unique_customers,
+        SUM(oi.quantity) AS total_items_sold
+    FROM orders o
+    LEFT JOIN order_items oi ON o.id = oi.order_id
+    WHERE o.created_at >= p_from_date 
+        AND o.created_at <= p_to_date
+        AND (p_status IS NULL OR o.status = p_status)
+    GROUP BY o.created_at::date
+    ORDER BY order_date DESC;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- Final analyze
+ANALYZE;

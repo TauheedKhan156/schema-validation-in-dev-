@@ -1,0 +1,11 @@
+Id,Username,Email,Bio,LastLoginAt,BirthDate,PreferredLoginTime,CreditScore,Balance,Status,Role,CreatedAt
+550e8400-e29b-41d4-a716-446655440001,john_doe,john.doe@example.com,Software developer passionate about clean code and innovation,2025-11-09 14:30:00,1990-05-15,09:00:00,750.500000,2500.7500,Active,User,2024-01-15 10:00:00
+550e8400-e29b-41d4-a716-446655440002,jane_smith,jane.smith@example.com,Digital marketing expert and content creator,2025-11-10 08:15:00,1988-08-22,08:30:00,820.750000,5420.2500,Active,Admin,2024-02-20 11:30:00
+550e8400-e29b-41d4-a716-446655440003,mike_johnson,mike.johnson@example.com,Entrepreneur and startup advisor,2025-11-08 16:45:00,1985-12-10,10:00:00,890.250000,12750.5000,Active,SuperAdmin,2023-11-05 09:00:00
+550e8400-e29b-41d4-a716-446655440004,sarah_williams,sarah.williams@example.com,UX/UI designer creating beautiful digital experiences,2025-11-09 12:00:00,1992-03-18,09:30:00,710.000000,3200.0000,Active,Moderator,2024-03-12 14:20:00
+550e8400-e29b-41d4-a716-446655440005,david_brown,david.brown@example.com,Data scientist and machine learning enthusiast,2025-11-07 10:30:00,1987-07-25,07:00:00,680.500000,1850.7500,Active,User,2024-04-08 08:45:00
+550e8400-e29b-41d4-a716-446655440006,emily_davis,emily.davis@example.com,Product manager with a passion for user-centric solutions,2025-11-10 09:20:00,1991-11-30,08:00:00,795.250000,4567.5000,Active,Admin,2024-05-22 13:10:00
+550e8400-e29b-41d4-a716-446655440007,robert_miller,robert.miller@example.com,Cybersecurity expert protecting digital assets,2025-11-06 15:00:00,1984-09-14,11:00:00,850.000000,6789.2500,Inactive,User,2024-01-30 16:30:00
+550e8400-e29b-41d4-a716-446655440008,lisa_anderson,lisa.anderson@example.com,Full-stack developer and open-source contributor,2025-11-09 11:45:00,1993-06-08,09:00:00,725.750000,3890.0000,Active,Moderator,2024-06-18 10:15:00
+550e8400-e29b-41d4-a716-446655440009,james_wilson,james.wilson@example.com,Cloud architect designing scalable infrastructure,2025-11-10 07:30:00,1986-04-20,07:30:00,805.500000,7234.5000,Active,User,2024-07-25 09:40:00
+550e8400-e29b-41d4-a716-446655440010,maria_garcia,maria.garcia@example.com,Business analyst turning data into actionable insights,2025-11-09 13:15:00,1989-10-05,08:30:00,770.250000,5123.7500,Active,Admin,2024-08-14 12:25:00
